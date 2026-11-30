@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Qadesh · Museo virtual 3D</title>
+<style>
+:root{--bg:#182529;--fg:#f3e9d2;--gold:#d8b45a;--card:rgba(24,37,41,.92);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme: dark){:root{--bg:#182529;--fg:#f3e9d2;--gold:#d8b45a;--card:rgba(24,37,41,.92)}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:Georgia,'Times New Roman',serif;overflow:hidden}
+canvas{display:block;touch-action:none}
+#hud{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;font-size:14px;letter-spacing:.08em;color:var(--gold)}
+#card{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom,0px));width:min(560px,92vw);background:var(--card);border:1px solid var(--gold);border-radius:6px;padding:14px 18px;display:none;max-height:42vh;overflow:auto}
+#card h2{margin:0 0 6px;font-size:19px;color:var(--gold)}
+#card p{margin:0;font-size:15px;line-height:1.5}
+#intro{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px}
+#intro h1{font-size:clamp(34px,8vw,64px);margin:0;letter-spacing:.2em;color:var(--gold)}
+#intro p{max-width:480px;line-height:1.55}
+button{font:inherit;background:var(--gold);color:#182529;border:0;padding:12px 28px;border-radius:4px;font-size:16px;cursor:pointer}
+#pad{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px}
+#pad div{width:58px;height:58px;border-radius:50%;background:rgba(216,180,90,.35);border:1px solid var(--gold);display:flex;align-items:center;justify-content:center;font-size:22px;user-select:none;-webkit-user-select:none;touch-action:none}
+</style>
+</head>
+<body>
+<div id="hud"><span id="room">QADESH</span><span>WASD / flechas · arrastra para mirar</span></div>
+<div id="card"><h2 id="ct"></h2><p id="cp"></p></div>
+<div id="pad"><div id="bf">▲</div><div id="bb">▼</div></div>
+<div id="intro">
+<h1>QADESH</h1>
+<p>Museo virtual de la batalla de Qadesh (c. 1274 a. C.), donde Ramsés II enfrentó a los hititas. Recorre tres salas y acércate a cada pieza para leer su historia.</p>
+<button id="go">Entrar al museo</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const W=window.innerWidth,H=window.innerHeight;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x182529);scene.fog=new THREE.Fog(0x182529,8,34);
+const cam=new THREE.PerspectiveCamera(70,W/H,.1,80);
+const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(W,H);ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(ren.domElement);
+addEventListener('resize',()=>{ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
+scene.add(new THREE.AmbientLight(0xffe9c4,.55));
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.9});
+const sand=mat(0xc9a66b),floorM=mat(0x8a7350),gold=new THREE.MeshStandardMaterial({color:0xd8b45a,metalness:.6,roughness:.4});
+function box(w,h,d,x,y,z,m){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m||sand);o.position.set(x,y,z);scene.add(o);return o}
+function tex(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);return new THREE.CanvasTexture(c)}
+const ZC=[0,-16,-32],NAMES=['Sala I · Dos imperios','Sala II · La emboscada','Sala III · La primera paz'],HT=4.5;
+const walk=[];
+ZC.forEach((z,i)=>{
+ box(12,.2,12,0,-.1,z,floorM);box(12,.2,12,0,HT,z,mat(0x6b5a3e));
+ box(.3,HT,12,-6,HT/2,z);box(.3,HT,12,6,HT/2,z);
+ const gapF=i>0,gapB=i<2;
+ [[z+6,gapF],[z-6,gapB]].forEach(([zz,g])=>{
+  if(g){box(4.5,HT,.3,-3.75,HT/2,zz);box(4.5,HT,.3,3.75,HT/2,zz);box(3,1.2,.3,0,HT-.6,zz)}
+  else box(12,HT,.3,0,HT/2,zz)});
+ const l=new THREE.PointLight(0xffd9a0,.9,18);l.position.set(0,3.8,z);scene.add(l);
+ walk.push([-5.5,5.5,z-5.5,z+5.5]);
+ if(i<2){const cz=z-8;box(.3,HT,5,-1.5,HT/2,cz);box(.3,HT,5,1.5,HT/2,cz);box(3,.2,5,0,-.1,cz,floorM);box(3,.2,5,0,HT,cz,mat(0x6b5a3e));walk.push([-1.1,1.1,z-11,z-5])}
+});
+const ex=[];
+function pedestal(x,z,h){return box(.9,h||1,.9,x,(h||1)/2,z,mat(0xe6d9bd))}
+function shape(kind,x,z){
+ const g=new THREE.Group();g.position.set(x,1,z);scene.add(g);
+ const add=(geo,m,px,py,pz,rx,ry,rz)=>{const o=new THREE.Mesh(geo,m);o.position.set(px||0,py||0,pz||0);o.rotation.set(rx||0,ry||0,rz||0);g.add(o);return o};
+ if(kind==='chariot'){
+  add(new THREE.BoxGeometry(.7,.06,.5),gold,0,.3,0);add(new THREE.BoxGeometry(.05,.3,.5),gold,.33,.45,0);
+  add(new THREE.BoxGeometry(.9,.04,.04),mat(0x6b4a2a),.6,.28,0);
+  [-.27,.27].forEach(s=>add(new THREE.TorusGeometry(.2,.03,8,20),mat(0x6b4a2a),0,.2,s));
+  g.rotation.y=.6}
+ if(kind==='tablet'){add(new THREE.BoxGeometry(.7,.9,.06),new THREE.MeshStandardMaterial({color:0xcfd4d8,metalness:.8,roughness:.3}),0,.5,0,-.15)}
+ if(kind==='spy'){add(new THREE.CylinderGeometry(.14,.2,.55,12),mat(0x7a5a3a),0,.28,0);add(new THREE.SphereGeometry(.13,12,12),mat(0xb88a5a),0,.7,0)}
+ return g}
+function panel(x,y,z,ry,w,h,fn){
+ const p=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex(512,Math.round(512*h/w),fn)}));
+ p.position.set(x,y,z);p.rotation.y=ry;scene.add(p);
+ const f=new THREE.Mesh(new THREE.BoxGeometry(w+.15,h+.15,.05),gold);f.position.set(x+Math.sin(ry)*-.03,y,z+Math.cos(ry)*-.03);f.rotation.y=ry;scene.add(f)}
+function bg(c,w,h,t){c.fillStyle='#e0c58f';c.fillRect(0,0,w,h);c.fillStyle='#b9453a';c.fillRect(0,0,w,18);c.fillStyle='#2a6f8f';c.fillRect(0,h-18,w,18);c.fillStyle='#182529';c.font='bold 34px Georgia';c.textAlign='center';c.fillText(t,w/2,h*.14+10)}
+function sun(c,x,y,r){c.fillStyle='#c0392b';c.beginPath();c.arc(x,y,r,0,7);c.fill();c.strokeStyle='#d8b45a';c.lineWidth=5;c.beginPath();c.arc(x,y,r+8,0,7);c.stroke()}
+function figure(c,x,y,s,col){c.fillStyle=col;c.fillRect(x-14*s,y-60*s,28*s,70*s);c.beginPath();c.arc(x,y-76*s,16*s,0,7);c.fill();c.fillRect(x-30*s,y-50*s,60*s,10*s)}
+const pan=(room,wall,x,title,text,fn)=>{
+ const z=ZC[room];let px,pz,ry;
+ if(wall==='L'){px=-5.82;pz=z+x;ry=Math.PI/2}else if(wall==='R'){px=5.82;pz=z+x;ry=-Math.PI/2}else{px=x;pz=z-5.82;ry=0}
+ panel(px,2.2,pz,ry,2.2,1.6,fn);
+ ex.push({room,x:px+(wall==='L'?1.5:wall==='R'?-1.5:0),z:pz+(wall==='B'?1.5:0),title,text})};
+const ped=(room,dx,dz,kind,title,text)=>{const z=ZC[room]+dz;pedestal(dx,z);shape(kind,dx,z);ex.push({room,x:dx,z,title,text})};
+
+// Sala I
+pan(0,'L',-1,'Ramsés II','Tercer faraón de la dinastía XIX, subió al trono hacia 1279 a. C. Joven y ambicioso, quiso recuperar el control de Siria, que Egipto disputaba con el imperio hitita. Qadesh fue su primera gran campaña.',(c,w,h)=>{bg(c,w,h,'RAMSÉS II');sun(c,256,170,50);figure(c,256,330,2.2,'#2a6f8f');c.fillStyle='#d8b45a';c.fillRect(216,150,80,14)});
+pan(0,'R',-1,'Muwatalli II y los hititas','Rey de Hatti, con capital en Hattusa (Anatolia). Reunió un ejército enorme con aliados de toda la región y se instaló cerca de Qadesh, ciudad clave sobre el río Orontes, esperando a los egipcios.',(c,w,h)=>{bg(c,w,h,'MUWATALLI II');figure(c,256,330,2.2,'#7a2b2b');c.strokeStyle='#182529';c.lineWidth=6;c.beginPath();c.moveTo(130,420);c.lineTo(130,200);c.stroke();c.fillStyle='#182529';c.beginPath();c.arc(130,190,22,0,7);c.fill()});
+ped(0,0,-2,'chariot','El carro de guerra','El arma decisiva de ambos bandos. El carro egipcio era ligero y veloz, con dos tripulantes: un arquero y un conductor. Los hititas usaban carros más pesados, con tres hombres y lanza, pensados para el choque.');
+
+// Sala II
+ped(1,-3,-2,'spy','Los espías shasu','Dos nómadas capturados por los egipcios dijeron que los hititas seguían lejos, cerca de Alepo. Era falso: los habían enviado para engañar a Ramsés, que avanzó confiado con una sola división.');
+const mz=ZC[1]+1;
+box(2.6,.9,1.8,0,.45,mz,mat(0xe6d9bd));
+const mapTop=new THREE.Mesh(new THREE.PlaneGeometry(2.4,1.6),new THREE.MeshBasicMaterial({map:tex(512,340,(c,w,h)=>{
+ c.fillStyle='#d8c08a';c.fillRect(0,0,w,h);c.strokeStyle='#2a6f8f';c.lineWidth=12;c.beginPath();c.moveTo(380,0);c.bezierCurveTo(300,90,420,200,330,h);c.stroke();
+ c.fillStyle='#7a2b2b';c.beginPath();c.arc(340,120,18,0,7);c.fill();
+ c.fillStyle='#182529';c.font='bold 20px Georgia';c.fillText('Qadesh',350,100);c.fillText('Orontes',210,40);
+ [['Amón',250,150,'#c0392b'],['Ra',170,215,'#d8a02a'],['Ptah',90,270,'#4a8a5a'],['Set',30,320,'#3a5fa0']].forEach(([n,x,y,col])=>{c.fillStyle=col;c.fillRect(x-14,y-14,28,28);c.fillStyle='#182529';c.font='16px Georgia';c.fillText(n,x+18,y+5)});
+ c.strokeStyle='#7a2b2b';c.lineWidth=5;c.beginPath();c.moveTo(430,230);c.lineTo(250,215);c.stroke();c.fillStyle='#7a2b2b';c.fillText('Ataque hitita',400,260)
+})}));mapTop.rotation.x=-Math.PI/2;mapTop.position.set(0,.91,mz);scene.add(mapTop);
+ex.push({room:1,x:0,z:mz+1.6,title:'La marcha de las cuatro divisiones',text:'Ramsés dividió su ejército en cuatro divisiones: Amón, Ra, Ptah y Set, con unos 20 000 hombres. Avanzaban separadas por varios kilómetros. Los hititas aprovecharon ese hueco y cayeron por el flanco sobre la división de Ra.'});
+pan(1,'R',-2,'Ramsés rodeado','Según el relato egipcio, Ramsés quedó casi solo cuando huyó la división de Ra. Reunió a su guardia y cargó contra los carros enemigos, hasta que llegaron tropas de refuerzo desde la costa.',(c,w,h)=>{bg(c,w,h,'LA CARGA');sun(c,256,150,40);figure(c,256,340,2.4,'#2a6f8f');[110,410].forEach(x=>figure(c,x,360,1.6,'#7a2b2b'))});
+pan(1,'L',2,'El Poema de Pentaur','Es el relato oficial de Ramsés: lo exalta como héroe que vence solo, con ayuda del dios Amón. Se grabó en templos de Karnak, Luxor, Abidos, el Ramesseum y Abu Simbel.',(c,w,h)=>{bg(c,w,h,'EL RELATO');for(let i=0;i<6;i++){c.fillStyle='#182529';c.fillRect(70+i*65,170,34,250)}sun(c,256,120,28)});
+
+// Sala III
+ped(2,0,-1,'tablet','El tratado de paz (c. 1259 a. C.)','Unos quince años después, Ramsés II y el rey hitita Hattusili III firmaron un tratado de paz y alianza, considerado uno de los primeros documentos de este tipo que se conservan. Existe en versión egipcia (jeroglíficos) y hitita (cuneiforme, en tablillas de arcilla).');
+pan(2,'L',-1.5,'¿Quién ganó?','Fue un empate táctico. Ramsés salvó a su ejército pero no tomó Qadesh, y los hititas resistieron sin destruirlo. Cada bando proclamó la victoria en sus propios textos.',(c,w,h)=>{bg(c,w,h,'¿QUIÉN GANÓ?');c.fillStyle='#182529';c.font='bold 120px Georgia';c.textAlign='center';c.fillText('=',256,320)});
+pan(2,'R',-1.5,'Fuentes y créditos','Este recorrido es una síntesis divulgativa. Para profundizar: el Poema y el Boletín de Qadesh (inscripciones egipcias), el archivo hitita de Hattusa y el tratado de 1259 a. C. Las cifras de tropas son estimaciones de los historiadores.',(c,w,h)=>{bg(c,w,h,'FUENTES');c.fillStyle='#182529';c.font='26px Georgia';['Poema de Pentaur','Boletín de Qadesh','Archivo de Hattusa','Tratado de 1259 a. C.'].forEach((t,i)=>c.fillText(t,256,200+i*60))});
+
+// Controles
+let yaw=0,pitch=0,started=false;const keys={};let pf=0;
+cam.position.set(0,1.65,4);cam.rotation.order='YXZ';
+addEventListener('keydown',e=>keys[e.code]=1);addEventListener('keyup',e=>keys[e.code]=0);
+let dn=false,lx=0,ly=0;const cv=ren.domElement;
+cv.addEventListener('pointerdown',e=>{dn=true;lx=e.clientX;ly=e.clientY});
+addEventListener('pointerup',()=>dn=false);
+addEventListener('pointermove',e=>{if(!dn)return;yaw-=(e.clientX-lx)*.005;pitch=Math.max(-1.1,Math.min(1.1,pitch-(e.clientY-ly)*.005));lx=e.clientX;ly=e.clientY});
+const hold=(id,v)=>{const b=document.getElementById(id);b.addEventListener('pointerdown',e=>{e.stopPropagation();pf=v});['pointerup','pointerleave','pointercancel'].forEach(t=>b.addEventListener(t,()=>{if(pf===v)pf=0}))};
+hold('bf',1);hold('bb',-1);
+document.getElementById('go').onclick=()=>{document.getElementById('intro').style.display='none';started=true};
+const ok=(x,z)=>walk.some(r=>x>r[0]&&x<r[1]&&z>r[2]&&z<r[3]);
+const card=document.getElementById('card');let cur=null;
+function tick(){
+ requestAnimationFrame(tick);
+ if(started){
+  const sp=.07;let f=pf+(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
+  let s=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  if(keys.ArrowLeft)yaw+=.03;if(keys.ArrowRight)yaw-=.03;
+  const dx=(-Math.sin(yaw)*f+Math.cos(yaw)*s)*sp,dz=(-Math.cos(yaw)*f-Math.sin(yaw)*s)*sp;
+  const p=cam.position;if(ok(p.x+dx,p.z))p.x+=dx;if(ok(p.x,p.z+dz))p.z+=dz;
+  cam.rotation.set(pitch,yaw,0);
+  let best=null,bd=9;ex.forEach(e=>{const d=Math.hypot(e.x-p.x,e.z-ZC[0]*0-p.z);if(d<2.4&&d<bd){bd=d;best=e}});
+  if(best!==cur){cur=best;if(best){document.getElementById('ct').textContent=best.title;document.getElementById('cp').textContent=best.text;card.style.display='block'}else card.style.display='none'}
+  const ri=ZC.findIndex(z=>Math.abs(p.z-z)<7);if(ri>=0)document.getElementById('room').textContent=NAMES[ri];
+ }else cam.rotation.set(0,Math.sin(Date.now()/4000)*.4,0);
+ ren.render(scene,cam)}
+tick();
+</script>
+</body>
+</html>
